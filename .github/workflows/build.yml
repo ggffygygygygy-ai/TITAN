@@ -12,8 +12,15 @@ jobs:
       with:
         java-version: '17'
         distribution: 'temurin'
+        
+    - name: Download and Unzip Vosk Model
+      run: |
+        wget https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip
+        unzip vosk-model-small-ru-0.22.zip -d app/src/main/assets/
+        
     - name: Build with Gradle
       run: gradle build
+      
     - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
