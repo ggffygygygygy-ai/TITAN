@@ -23,10 +23,9 @@ class MainActivity : Activity(), RecognitionListener {
         statusText = findViewById(R.id.statusText)
         val startButton: Button = findViewById(R.id.startButton)
 
-        // Копируем модель из assets во внутреннюю память (если еще не скопирована)
         val modelDir = File(filesDir, "vosk-model-small-ru-0.22")
         if (!modelDir.exists()) {
-            statusText.text = "ПОДГОТОВКА МОДЕЛИ..."
+            statusText.text = "ПОДГОТОВКА..."
             copyAssets("vosk-model-small-ru-0.22", modelDir)
         }
 
@@ -44,7 +43,7 @@ class MainActivity : Activity(), RecognitionListener {
             val recognizer = Recognizer(model, 16000.0f)
             speechService = SpeechService(recognizer, 16000.0f)
             speechService?.startListening(this)
-            statusText.text = "СЛУШАЮ (VOSK)..."
+            statusText.text = "СЛУШАЮ..."
         } catch (e: Exception) {
             statusText.text = "ОШИБКА: ${e.message}"
         }
@@ -59,15 +58,14 @@ class MainActivity : Activity(), RecognitionListener {
     override fun onFinalResult(hypothesis: String?) {}
     override fun onPartialResult(hypothesis: String?) {}
     override fun onError(exception: Exception?) {
-        runOnUiThread { statusText.text = "ОШИБКА VOSK: ${exception?.message}" }
+        runOnUiThread { statusText.text = "ОШИБКА: ${exception?.message}" }
     }
     override fun onTimeout() {}
 
-    // Функция копирования файлов модели из assets
     private fun copyAssets(path: String, dest: File) {
-        val assets = assets.list(path) ?: return
+        val assetsList = assets.list(path) ?: return
         dest.mkdirs()
-        for (asset in assets) {
+        for (asset in assetsList) {
             val src = "$path/$asset"
             val destFile = File(dest, asset)
             if (assets.list(src)?.isNotEmpty() == true) {
