@@ -22,8 +22,7 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-    
-    // Отключаем придирки Android
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
