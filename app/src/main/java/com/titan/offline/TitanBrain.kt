@@ -24,7 +24,6 @@ object TitanBrain {
     private var isFlashlightOn = false
     private var isFindingPhone = false
 
-    // ===== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ (ВЫШЕ ВСЕГО) =====
     fun openApp(context: Context, packageName: String) {
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (intent != null) {
@@ -162,7 +161,6 @@ object TitanBrain {
         }
     }
 
-    // ===== ГЛАВНАЯ ФУНКЦИЯ =====
     fun processCommand(context: Context, command: String, tts: TextToSpeech?): String {
         val response = when {
             command.contains("доброе утро", ignoreCase = true) -> {
@@ -386,4 +384,77 @@ object TitanBrain {
                 openApp(context, "com.zhiliaoapp.musically")
                 "Открываю TikTok, сэр."
             }
-            command.contains("карты", ignoreCase = true) || co
+            command.contains("карты", ignoreCase = true) || command.contains("maps", ignoreCase = true) -> {
+                openApp(context, "com.google.android.apps.maps")
+                "Открываю карты, сэр."
+            }
+            command.contains("почта", ignoreCase = true) || command.contains("gmail", ignoreCase = true) -> {
+                openApp(context, "com.google.android.gm")
+                "Открываю почту, сэр."
+            }
+            command.contains("календарь", ignoreCase = true) -> {
+                openApp(context, "com.google.android.calendar")
+                "Открываю календарь, сэр."
+            }
+            command.contains("фото", ignoreCase = true) || command.contains("галерея", ignoreCase = true) -> {
+                openApp(context, "com.google.android.apps.photos")
+                "Открываю фото, сэр."
+            }
+            command.contains("музыка", ignoreCase = true) -> {
+                openApp(context, "com.google.android.apps.youtube.music")
+                "Открываю музыку, сэр."
+            }
+            command.contains("плей маркет", ignoreCase = true) || command.contains("маркет", ignoreCase = true) -> {
+                openApp(context, "com.android.vending")
+                "Открываю Play Market, сэр."
+            }
+            command.contains("пауза", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
+                "Пауза, сэр."
+            }
+            command.contains("играй", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                "Играю, сэр."
+            }
+            command.contains("следующий трек", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+                "Следующий трек, сэр."
+            }
+            command.contains("предыдущий трек", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+                "Предыдущий трек, сэр."
+            }
+            command.contains("позвони", ignoreCase = true) -> {
+                val contactName = command.replace("позвони", "").trim()
+                if (contactName.isNotEmpty()) {
+                    val number = getContactNumber(context, contactName)
+                    if (number != null) {
+                        val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                            context.startActivity(intent)
+                            "Звоню $contactName, сэр."
+                        } else {
+                            "Нет разрешения на звонки, сэр."
+                        }
+                    } else {
+                        "Контакт $contactName не найден, сэр."
+                    }
+                } else {
+                    "Кому позвонить, сэр?"
+                }
+            }
+            else -> "Я вас услышал, но пока не знаю, как это выполнить."
+        }
+        tts?.speak(response, TextToSpeech.QUEUE_FLUSH, null, null)
+        return response
+    }
+}
