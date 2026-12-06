@@ -50,7 +50,8 @@ class MainActivity : Activity(), RecognitionListener {
             Manifest.permission.CAMERA,
             Manifest.permission.CALL_PHONE,
             Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.READ_CONTACTS
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.ANSWER_PHONE_CALLS
         ), 1)
 
         tts = TextToSpeech(this) { status ->
@@ -87,13 +88,24 @@ class MainActivity : Activity(), RecognitionListener {
                 val day = SimpleDateFormat("EEEE", Locale("ru", "RU")).format(Date())
                 "Сегодня $day, сэр."
             }
+            command.contains("погода", ignoreCase = true) -> {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/pogoda"))
+                startActivity(intent)
+                "Открываю погоду, сэр."
+            }
             command.contains("батарея", ignoreCase = true) || command.contains("заряд", ignoreCase = true) -> {
                 val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                 val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 "Батарея $level%, сэр."
             }
             command.contains("привет", ignoreCase = true) -> "Привет, сэр."
-            command.contains("фонарик", ignoreCase = true) -> toggleFlashlight()
+            command.contains("фонарик", ignoreCase = true) -> {
+                if (command.contains("через", ignoreCase = true)) {
+                    "Отложенный фонарик пока в разработке, сэр."
+                } else {
+                    toggleFlashlight()
+                }
+            }
             command.contains("настройки", ignoreCase = true) -> {
                 startActivity(Intent(Settings.ACTION_SETTINGS))
                 "Открываю настройки, сэр."
@@ -113,6 +125,17 @@ class MainActivity : Activity(), RecognitionListener {
                 startActivity(intent)
                 "Открываю сообщения, сэр."
             }
+            command.contains("запиши", ignoreCase = true) -> {
+                val note = command.replace("запиши", "").trim()
+                saveNote(note)
+                "Записал: $note"
+            }
+            command.contains("прочитай заметки", ignoreCase = true) -> readNotes()
+            command.contains("громкость на максимум", ignoreCase = true) -> {
+                val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+                "Громкость на максимум, сэр."
+            }
             command.contains("будильник", ignoreCase = true) -> {
                 val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
                     putExtra(AlarmClock.EXTRA_HOUR, 7)
@@ -122,13 +145,13 @@ class MainActivity : Activity(), RecognitionListener {
                 startActivity(intent)
                 "Поставил будильник на 7 утра, сэр."
             }
-            command.contains("таймер", ignoreCase = true) -> {
+            command.contains("напомни через", ignoreCase = true) -> {
                 val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
                     putExtra(AlarmClock.EXTRA_LENGTH, 600)
-                    putExtra(AlarmClock.EXTRA_MESSAGE, "Таймер ТИТАНА")
+                    putExtra(AlarmClock.EXTRA_MESSAGE, "Напоминание ТИТАНА")
                 }
                 startActivity(intent)
-                "Поставил таймер на 10 минут, сэр."
+                "Напомню через 10 минут, сэр."
             }
             command.contains("ютуб", ignoreCase = true) || command.contains("youtube", ignoreCase = true) -> {
                 openApp("com.google.android.youtube")
@@ -235,21 +258,37 @@ class MainActivity : Activity(), RecognitionListener {
                     "Кому позвонить, сэр?"
                 }
             }
+            command.contains("сделай скриншот", ignoreCase = true) -> {
+                "Скриншот пока в разработке, сэр."
+            }
             else -> "Я вас услышал, но пока не знаю, как это выполнить."
         }
         appendMessage("ТИТАН: $response")
         tts.speak(response, TextToSpeech.QUEUE_FLUSH, null, null)
     }
 
-    // Исправленная функция поиска контакта
+    private fun saveNote(note: String) {
+        val file = File(filesDir, "notes.txt")
+        file.appendText("$note\n")
+    }
+
+    private fun readNotes(): String {
+        val file = File(filesDir, "notes.txt")
+        return if (file.exists()) {
+            val notes = file.readText()
+            "Ваши заметки:\n$notes"
+        } else {
+            "Заметок пока нет, сэр."
+        }
+    }
+
     private fun getContactNumber(name: String): String? {
         val contentResolver = contentResolver
-        // Ищем контакты, чье имя содержится в нашей фразе
         val cursor: Cursor? = contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
-            arrayOf("%" + name + "%"), // Ищем вхождение
+            arrayOf("%" + name + "%"),
             null
         )
         if (cursor != null && cursor.moveToFirst()) {
