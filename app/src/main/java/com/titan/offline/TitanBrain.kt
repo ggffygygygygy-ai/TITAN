@@ -24,6 +24,145 @@ object TitanBrain {
     private var isFlashlightOn = false
     private var isFindingPhone = false
 
+    // ===== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ (ВЫШЕ ВСЕГО) =====
+    fun openApp(context: Context, packageName: String) {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+    }
+
+    fun getContactNumber(context: Context, name: String): String? {
+        val contentResolver = context.contentResolver
+        val searchRoot = if (name.length > 4) name.substring(0, 4) else name
+        
+        val cursor: Cursor? = contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+            arrayOf("%" + searchRoot + "%"),
+            null
+        )
+        if (cursor != null && cursor.moveToFirst()) {
+            val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val number = cursor.getString(numberIndex)
+            cursor.close()
+            return number
+        }
+        cursor?.close()
+        return null
+    }
+
+    fun getMissedCallsInfo(context: Context): String {
+        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            return "Нет разрешения на чтение звонков, сэр."
+        }
+        val cursor = context.contentResolver.query(
+            android.provider.CallLog.Calls.CONTENT_URI,
+            arrayOf(android.provider.CallLog.Calls.NUMBER, android.provider.CallLog.Calls.TYPE, android.provider.CallLog.Calls.DATE),
+            android.provider.CallLog.Calls.TYPE + " = ?",
+            arrayOf(android.provider.CallLog.Calls.MISSED_TYPE.toString()),
+            android.provider.CallLog.Calls.DATE + " DESC"
+        )
+        cursor?.use {
+            if (it.moveToFirst()) {
+                val number = it.getString(it.getColumnIndexOrThrow(android.provider.CallLog.Calls.NUMBER))
+                val name = getContactName(context, number)
+                val date = it.getLong(it.getColumnIndexOrThrow(android.provider.CallLog.Calls.DATE))
+                val timeAgo = ((System.currentTimeMillis() - date) / 60000).toInt()
+                return "Сэр, вам звонил $name $timeAgo минут назад. Перезвонить?"
+            }
+        }
+        return "Пропущенных звонков нет, сэр."
+    }
+
+    fun getContactName(context: Context, number: String): String {
+        val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        val cursor = context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)
+        cursor?.use {
+            if (it.moveToFirst()) {
+                return it.getString(it.getColumnIndexOrThrow(ContactsContract.PhoneLookup.DISPLAY_NAME))
+            }
+        }
+        return number
+    }
+
+    fun toggleFlashlight(context: Context): String {
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        return try {
+            val cameraId = cameraManager.cameraIdList[0]
+            isFlashlightOn = !isFlashlightOn
+            cameraManager.setTorchMode(cameraId, isFlashlightOn)
+            if (isFlashlightOn) "Фонарик включен, сэр." else "Фонарик выключен, сэр."
+        } catch (e: Exception) {
+            "Ошибка фонарика: ${e.message}"
+        }
+    }
+
+    fun setAllAlarms(context: Context) {
+        val times = listOf(
+            Pair(6, 30), Pair(6, 35), Pair(6, 40), Pair(6, 50),
+            Pair(7, 0), Pair(7, 10), Pair(7, 20), Pair(7, 25),
+            Pair(7, 30), Pair(7, 35)
+        )
+        for ((hour, minute) in times) {
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, hour)
+                putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Будильник от ТИТАНА")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun startPhoneFinder(context: Context, tts: TextToSpeech?) {
+        isFindingPhone = true
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+        if (!isFlashlightOn) {
+            toggleFlashlight(context)
+        }
+        tts?.speak("Сэр, я здесь! Сэр, я здесь!", TextToSpeech.QUEUE_FLUSH, null, null)
+    }
+
+    fun stopPhoneFinder(context: Context, tts: TextToSpeech?) {
+        isFindingPhone = false
+        tts?.stop()
+        if (isFlashlightOn) {
+            toggleFlashlight(context)
+        }
+    }
+
+    fun extractNumbers(text: String): List<Int> {
+        val numbers = mutableListOf<Int>()
+        val words = text.split(" ")
+        for (word in words) {
+            val cleanWord = word.replace(Regex("[^0-9]"), "")
+            if (cleanWord.isNotEmpty()) {
+                numbers.add(cleanWord.toInt())
+            }
+        }
+        return numbers
+    }
+
+    fun saveNote(context: Context, note: String) {
+        val file = File(context.filesDir, "notes.txt")
+        file.appendText("$note\n")
+    }
+
+    fun readNotes(context: Context): String {
+        val file = File(context.filesDir, "notes.txt")
+        return if (file.exists()) {
+            val notes = file.readText()
+            "Ваши заметки:\n$notes"
+        } else {
+            "Заметок пока нет, сэр."
+        }
+    }
+
+    // ===== ГЛАВНАЯ ФУНКЦИЯ =====
     fun processCommand(context: Context, command: String, tts: TextToSpeech?): String {
         val response = when {
             command.contains("доброе утро", ignoreCase = true) -> {
@@ -247,102 +386,4 @@ object TitanBrain {
                 openApp(context, "com.zhiliaoapp.musically")
                 "Открываю TikTok, сэр."
             }
-            command.contains("карты", ignoreCase = true) || command.contains("maps", ignoreCase = true) -> {
-                openApp(context, "com.google.android.apps.maps")
-                "Открываю карты, сэр."
-            }
-            command.contains("почта", ignoreCase = true) || command.contains("gmail", ignoreCase = true) -> {
-                openApp(context, "com.google.android.gm")
-                "Открываю почту, сэр."
-            }
-            command.contains("календарь", ignoreCase = true) -> {
-                openApp(context, "com.google.android.calendar")
-                "Открываю календарь, сэр."
-            }
-            command.contains("фото", ignoreCase = true) || command.contains("галерея", ignoreCase = true) -> {
-                openApp(context, "com.google.android.apps.photos")
-                "Открываю фото, сэр."
-            }
-            command.contains("музыка", ignoreCase = true) -> {
-                openApp(context, "com.google.android.apps.youtube.music")
-                "Открываю музыку, сэр."
-            }
-            command.contains("плей маркет", ignoreCase = true) || command.contains("маркет", ignoreCase = true) -> {
-                openApp(context, "com.android.vending")
-                "Открываю Play Market, сэр."
-            }
-            command.contains("пауза", ignoreCase = true) -> {
-                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
-                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
-                "Пауза, сэр."
-            }
-            command.contains("играй", ignoreCase = true) -> {
-                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
-                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
-                "Играю, сэр."
-            }
-            command.contains("следующий трек", ignoreCase = true) -> {
-                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
-                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
-                "Следующий трек, сэр."
-            }
-            command.contains("предыдущий трек", ignoreCase = true) -> {
-                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
-                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
-                "Предыдущий трек, сэр."
-            }
-            command.contains("позвони", ignoreCase = true) -> {
-                val contactName = command.replace("позвони", "").trim()
-                if (contactName.isNotEmpty()) {
-                    val number = getContactNumber(context, contactName)
-                    if (number != null) {
-                        val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-                            context.startActivity(intent)
-                            "Звоню $contactName, сэр."
-                        } else {
-                            "Нет разрешения на звонки, сэр."
-                        }
-                    } else {
-                        "Контакт $contactName не найден, сэр."
-                    }
-                } else {
-                    "Кому позвонить, сэр?"
-                }
-            }
-            else -> "Я вас услышал, но пока не знаю, как это выполнить."
-        }
-        tts?.speak(response, TextToSpeech.QUEUE_FLUSH, null, null)
-        return response
-    }
-
-    fun setAllAlarms(context: Context) {
-        val times = listOf(
-            Pair(6, 30), Pair(6, 35), Pair(6, 40), Pair(6, 50),
-            Pair(7, 0), Pair(7, 10), Pair(7, 20), Pair(7, 25),
-            Pair(7, 30), Pair(7, 35)
-        )
-        for ((hour, minute) in times) {
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, hour)
-                putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                putExtra(AlarmClock.EXTRA_MESSAGE, "Будильник от ТИТАНА")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }
-    }
-
-    private fun getMissedCallsInfo(context: Context): String {
-        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-            return "Нет разрешения на чтение звонков, сэр."
-        }
-        val cursor = context.contentResolver.query(
-            android.provider.CallLog.Calls.CONTENT_URI,
-            arrayOf(android.provider.CallLog.Calls.NUMBER, android.provider.CallLog.Calls.TYPE, android.provider.CallLog.Calls.DATE),
-            android.provider.CallLog.Calls.TYPE +
+            command.contains("карты", ignoreCase = true) || co
