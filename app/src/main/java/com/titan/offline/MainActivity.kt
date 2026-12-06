@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
@@ -44,7 +45,6 @@ class MainActivity : Activity(), RecognitionListener {
         val sendButton: Button = findViewById(R.id.sendButton)
         val micButton: Button = findViewById(R.id.micButton)
 
-        // Запрос разрешений
         ActivityCompat.requestPermissions(this, arrayOf(
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CAMERA,
@@ -124,7 +124,7 @@ class MainActivity : Activity(), RecognitionListener {
             }
             command.contains("таймер", ignoreCase = true) -> {
                 val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
-                    putExtra(AlarmClock.EXTRA_LENGTH, 600) // 10 минут
+                    putExtra(AlarmClock.EXTRA_LENGTH, 600)
                     putExtra(AlarmClock.EXTRA_MESSAGE, "Таймер ТИТАНА")
                 }
                 startActivity(intent)
@@ -217,14 +217,19 @@ class MainActivity : Activity(), RecognitionListener {
                 "Предыдущий трек, сэр."
             }
             command.contains("позвони", ignoreCase = true) -> {
-                val number = command.replace("позвони", "").trim()
-                if (number.isNotEmpty()) {
-                    val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
-                    if (ActivityCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-                        startActivity(intent)
-                        "Звоню $number, сэр."
+                val contactName = command.replace("позвони", "").trim()
+                if (contactName.isNotEmpty()) {
+                    val number = getContactNumber(contactName)
+                    if (number != null) {
+                        val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
+                        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                            startActivity(intent)
+                            "Звоню $contactName, сэр."
+                        } else {
+                            "Нет разрешения на звонки, сэр."
+                        }
                     } else {
-                        "Нет разрешения на звонки, сэр."
+                        "Контакт $contactName не найден, сэр."
                     }
                 } else {
                     "Кому позвонить, сэр?"
@@ -234,6 +239,27 @@ class MainActivity : Activity(), RecognitionListener {
         }
         appendMessage("ТИТАН: $response")
         tts.speak(response, TextToSpeech.QUEUE_FLUSH, null, null)
+    }
+
+    // Исправленная функция поиска контакта
+    private fun getContactNumber(name: String): String? {
+        val contentResolver = contentResolver
+        // Ищем контакты, чье имя содержится в нашей фразе
+        val cursor: Cursor? = contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+            arrayOf("%" + name + "%"), // Ищем вхождение
+            null
+        )
+        if (cursor != null && cursor.moveToFirst()) {
+            val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val number = cursor.getString(numberIndex)
+            cursor.close()
+            return number
+        }
+        cursor?.close()
+        return null
     }
 
     private fun toggleFlashlight(): String {
