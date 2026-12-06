@@ -1,0 +1,348 @@
+package com.titan.offline
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.provider.AlarmClock
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import androidx.core.app.ActivityCompat
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+object TitanBrain {
+    private var isFlashlightOn = false
+    private var isFindingPhone = false
+
+    fun processCommand(context: Context, command: String, tts: TextToSpeech?): String {
+        val response = when {
+            command.contains("доброе утро", ignoreCase = true) -> {
+                val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                val dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+                val isWeekday = (dayOfWeek == Calendar.MONDAY || dayOfWeek == Calendar.TUESDAY || 
+                                 dayOfWeek == Calendar.WEDNESDAY || dayOfWeek == Calendar.THURSDAY || 
+                                 dayOfWeek == Calendar.FRIDAY)
+                
+                val lesson = when (dayOfWeek) {
+                    Calendar.MONDAY -> "География"
+                    Calendar.TUESDAY -> "История"
+                    Calendar.WEDNESDAY -> "География"
+                    Calendar.THURSDAY -> "Химия"
+                    Calendar.FRIDAY -> "Геометрия"
+                    else -> "нет уроков"
+                }
+                
+                val scheduleText = if (isWeekday) {
+                    "Сегодня рабочий день, сэр. Вам пора в школу. Ваш первый урок — $lesson."
+                } else {
+                    "Сегодня выходной, сэр. Можно отдохнуть."
+                }
+                
+                val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                
+                "Доброе утро, сэр. Сейчас $time. Батарея $level%. $scheduleText"
+            }
+            command.contains("спокойной ночи", ignoreCase = true) -> {
+                setAllAlarms(context)
+                "Спокойной ночи, сэр. Поставил будильники на утро."
+            }
+            command.contains("кто звонил", ignoreCase = true) || command.contains("пропущенные", ignoreCase = true) -> {
+                getMissedCallsInfo(context)
+            }
+            command.contains("потерял телефон", ignoreCase = true) || command.contains("найди телефон", ignoreCase = true) -> {
+                startPhoneFinder(context, tts)
+                "Сэр, я здесь! Сэр, я здесь!"
+            }
+            command.contains("стоп", ignoreCase = true) || command.contains("остановись", ignoreCase = true) -> {
+                if (isFindingPhone) {
+                    stopPhoneFinder(context, tts)
+                    "Остановил поиск, сэр."
+                } else {
+                    "Я не ищу телефон, сэр."
+                }
+            }
+            command.contains("яркость", ignoreCase = true) -> {
+                if (Settings.System.canWrite(context)) {
+                    val currentBrightness = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+                    val maxBrightness = 255
+                    val newBrightness = when {
+                        command.contains("убавь", ignoreCase = true) -> (currentBrightness - 50).coerceAtLeast(0)
+                        command.contains("прибавь", ignoreCase = true) -> (currentBrightness + 50).coerceAtMost(maxBrightness)
+                        command.contains("максимум", ignoreCase = true) -> maxBrightness
+                        command.contains("минимум", ignoreCase = true) -> 0
+                        else -> currentBrightness
+                    }
+                    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, newBrightness)
+                    val percent = (newBrightness * 100) / maxBrightness
+                    "Яркость изменена на $percent%, сэр."
+                } else {
+                    "Сэр, дайте разрешение на изменение настроек."
+                }
+            }
+            command.contains("громкость на максимум", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+                "Громкость на максимум, сэр."
+            }
+            command.contains("тише", ignoreCase = true) || command.contains("убавь звук", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                "Убавил звук, сэр."
+            }
+            command.contains("громче", ignoreCase = true) || command.contains("прибавь звук", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                "Прибавил звук, сэр."
+            }
+            command.contains("погода", ignoreCase = true) -> {
+                if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+                    val location = locationManager.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
+                    if (location != null) {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/pogoda?lat=${location.latitude}&lon=${location.longitude}"))
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                        "Открываю погоду для вашего местоположения, сэр."
+                    } else {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/pogoda"))
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                        "Не удалось определить координаты, открываю общую погоду, сэр."
+                    }
+                } else {
+                    "Нет разрешения на геолокацию, сэр."
+                }
+            }
+            command.contains("время", ignoreCase = true) -> {
+                val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                "Сейчас $time, сэр."
+            }
+            command.contains("дата", ignoreCase = true) || command.contains("число", ignoreCase = true) -> {
+                val date = SimpleDateFormat("dd MMMM yyyy", Locale("ru", "RU")).format(Date())
+                "Сегодня $date, сэр."
+            }
+            command.contains("день недели", ignoreCase = true) -> {
+                val day = SimpleDateFormat("EEEE", Locale("ru", "RU")).format(Date())
+                "Сегодня $day, сэр."
+            }
+            command.contains("как дела", ignoreCase = true) -> "У меня всё отлично, сэр. Готов к работе."
+            command.contains("что ты умеешь", ignoreCase = true) -> "Сэр, я уполномочен управлять основными функциями вашего устройства: осуществлять звонки, отправлять сообщения, включать фонарик, регулировать громкость и яркость, открывать приложения и ставить будильники. Также я могу сообщить время, погоду и уровень заряда батареи."
+            command.contains("спасибо", ignoreCase = true) -> "Всегда рад помочь, сэр."
+            command.contains("кто ты", ignoreCase = true) -> "Я — ТИТАН, ваш личный помощник, сэр."
+            command.contains("как тебя зовут", ignoreCase = true) -> "Меня зовут ТИТАН, сэр."
+            command.contains("будильник", ignoreCase = true) -> {
+                val numbers = extractNumbers(command)
+                if (numbers.isNotEmpty()) {
+                    val hour = numbers[0]
+                    val minute = if (numbers.size > 1) numbers[1] else 0
+                    val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                        putExtra(AlarmClock.EXTRA_HOUR, hour)
+                        putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                        putExtra(AlarmClock.EXTRA_MESSAGE, "Будильник от ТИТАНА")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    "Поставил будильник на $hour:${String.format("%02d", minute)}, сэр."
+                } else {
+                    "Сэр, я не расслышал время для будильника."
+                }
+            }
+            command.contains("таймер", ignoreCase = true) || command.contains("напомни через", ignoreCase = true) -> {
+                val numbers = extractNumbers(command)
+                if (numbers.isNotEmpty()) {
+                    val time = numbers[0]
+                    val unit = if (command.contains("секунд", ignoreCase = true)) "секунд" 
+                               else if (command.contains("час", ignoreCase = true)) "часов" 
+                               else "минут"
+                    
+                    val seconds = when {
+                        command.contains("секунд", ignoreCase = true) -> time
+                        command.contains("час", ignoreCase = true) -> time * 3600
+                        else -> time * 60
+                    }
+                    
+                    val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                        putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                        putExtra(AlarmClock.EXTRA_MESSAGE, "Таймер ТИТАНА")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    "Поставил таймер на $time $unit, сэр."
+                } else {
+                    "Сэр, я не расслышал время для таймера."
+                }
+            }
+            command.contains("батарея", ignoreCase = true) || command.contains("заряд", ignoreCase = true) -> {
+                val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                "Батарея $level%, сэр."
+            }
+            command.contains("привет", ignoreCase = true) -> "Здравствуйте, сэр."
+            command.contains("фонарик", ignoreCase = true) -> toggleFlashlight(context)
+            command.contains("настройки", ignoreCase = true) -> {
+                val intent = Intent(Settings.ACTION_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                "Открываю настройки, сэр."
+            }
+            command.contains("камера", ignoreCase = true) -> {
+                openApp(context, "com.android.camera")
+                "Открываю камеру, сэр."
+            }
+            command.contains("контакты", ignoreCase = true) -> {
+                val intent = Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                "Открываю контакты, сэр."
+            }
+            command.contains("смс", ignoreCase = true) || command.contains("сообщения", ignoreCase = true) -> {
+                val intent = Intent(Intent.ACTION_MAIN)
+                intent.addCategory(Intent.CATEGORY_APP_MESSAGING)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                "Открываю сообщения, сэр."
+            }
+            command.contains("запиши", ignoreCase = true) -> {
+                val note = command.replace("запиши", "").trim()
+                saveNote(context, note)
+                "Записал: $note"
+            }
+            command.contains("прочитай заметки", ignoreCase = true) -> readNotes(context)
+            command.contains("ютуб", ignoreCase = true) || command.contains("youtube", ignoreCase = true) -> {
+                openApp(context, "com.google.android.youtube")
+                "Открываю YouTube, сэр."
+            }
+            command.contains("дипсик", ignoreCase = true) || command.contains("deepseek", ignoreCase = true) -> {
+                openApp(context, "com.deepseek.chat")
+                "Открываю DeepSeek, сэр."
+            }
+            command.contains("чат gpt", ignoreCase = true) || command.contains("chatgpt", ignoreCase = true) -> {
+                openApp(context, "com.openai.chatgpt")
+                "Открываю ChatGPT, сэр."
+            }
+            command.contains("телеграм", ignoreCase = true) || command.contains("telegram", ignoreCase = true) -> {
+                openApp(context, "org.telegram.messenger")
+                "Открываю Telegram, сэр."
+            }
+            command.contains("вконтакте", ignoreCase = true) || command.contains("вк", ignoreCase = true) -> {
+                openApp(context, "com.vkontakte.android")
+                "Открываю ВКонтакте, сэр."
+            }
+            command.contains("инстаграм", ignoreCase = true) || command.contains("instagram", ignoreCase = true) -> {
+                openApp(context, "com.instagram.android")
+                "Открываю Instagram, сэр."
+            }
+            command.contains("тикток", ignoreCase = true) || command.contains("tiktok", ignoreCase = true) -> {
+                openApp(context, "com.zhiliaoapp.musically")
+                "Открываю TikTok, сэр."
+            }
+            command.contains("карты", ignoreCase = true) || command.contains("maps", ignoreCase = true) -> {
+                openApp(context, "com.google.android.apps.maps")
+                "Открываю карты, сэр."
+            }
+            command.contains("почта", ignoreCase = true) || command.contains("gmail", ignoreCase = true) -> {
+                openApp(context, "com.google.android.gm")
+                "Открываю почту, сэр."
+            }
+            command.contains("календарь", ignoreCase = true) -> {
+                openApp(context, "com.google.android.calendar")
+                "Открываю календарь, сэр."
+            }
+            command.contains("фото", ignoreCase = true) || command.contains("галерея", ignoreCase = true) -> {
+                openApp(context, "com.google.android.apps.photos")
+                "Открываю фото, сэр."
+            }
+            command.contains("музыка", ignoreCase = true) -> {
+                openApp(context, "com.google.android.apps.youtube.music")
+                "Открываю музыку, сэр."
+            }
+            command.contains("плей маркет", ignoreCase = true) || command.contains("маркет", ignoreCase = true) -> {
+                openApp(context, "com.android.vending")
+                "Открываю Play Market, сэр."
+            }
+            command.contains("пауза", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
+                "Пауза, сэр."
+            }
+            command.contains("играй", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                "Играю, сэр."
+            }
+            command.contains("следующий трек", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+                "Следующий трек, сэр."
+            }
+            command.contains("предыдущий трек", ignoreCase = true) -> {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+                audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+                "Предыдущий трек, сэр."
+            }
+            command.contains("позвони", ignoreCase = true) -> {
+                val contactName = command.replace("позвони", "").trim()
+                if (contactName.isNotEmpty()) {
+                    val number = getContactNumber(context, contactName)
+                    if (number != null) {
+                        val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                            context.startActivity(intent)
+                            "Звоню $contactName, сэр."
+                        } else {
+                            "Нет разрешения на звонки, сэр."
+                        }
+                    } else {
+                        "Контакт $contactName не найден, сэр."
+                    }
+                } else {
+                    "Кому позвонить, сэр?"
+                }
+            }
+            else -> "Я вас услышал, но пока не знаю, как это выполнить."
+        }
+        tts?.speak(response, TextToSpeech.QUEUE_FLUSH, null, null)
+        return response
+    }
+
+    fun setAllAlarms(context: Context) {
+        val times = listOf(
+            Pair(6, 30), Pair(6, 35), Pair(6, 40), Pair(6, 50),
+            Pair(7, 0), Pair(7, 10), Pair(7, 20), Pair(7, 25),
+            Pair(7, 30), Pair(7, 35)
+        )
+        for ((hour, minute) in times) {
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, hour)
+                putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Будильник от ТИТАНА")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    private fun getMissedCallsInfo(context: Context): String {
+        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            return "Нет разрешения на чтение звонков, сэр."
+        }
+        val cursor = context.contentResolver.query(
+            android.provider.CallLog.Calls.CONTENT_URI,
+            arrayOf(android.provider.CallLog.Calls.NUMBER, android.provider.CallLog.Calls.TYPE, android.provider.CallLog.Calls.DATE),
+            android.provider.CallLog.Calls.TYPE +
