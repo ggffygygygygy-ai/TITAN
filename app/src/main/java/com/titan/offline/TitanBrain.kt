@@ -29,6 +29,10 @@ object TitanBrain {
         if (intent != null) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
+        } else {
+            val playIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=$packageName"))
+            playIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(playIntent)
         }
     }
 
@@ -163,6 +167,7 @@ object TitanBrain {
 
     fun processCommand(context: Context, command: String, tts: TextToSpeech?): String {
         val response = when {
+            // Утро
             command.contains("доброе утро", ignoreCase = true) -> {
                 val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
                 val dayOfWeek = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
@@ -190,14 +195,17 @@ object TitanBrain {
                 
                 "Доброе утро, сэр. Сейчас $time. Батарея $level%. $scheduleText"
             }
+            // Вечер
             command.contains("спокойной ночи", ignoreCase = true) -> {
                 setAllAlarms(context)
                 "Спокойной ночи, сэр. Поставил будильники на утро."
             }
-            command.contains("кто звонил", ignoreCase = true) || command.contains("пропущенные", ignoreCase = true) -> {
+            // Пропущенные
+            command.contains("кто звонил", ignoreCase = true) || command.contains("пропущенны", ignoreCase = true) -> {
                 getMissedCallsInfo(context)
             }
-            command.contains("потерял телефон", ignoreCase = true) || command.contains("найди телефон", ignoreCase = true) -> {
+            // Поиск телефона (гибкий)
+            command.contains("потерял телефон", ignoreCase = true) || command.contains("найди телефон", ignoreCase = true) || command.contains("где телефон", ignoreCase = true) -> {
                 startPhoneFinder(context, tts)
                 "Сэр, я здесь! Сэр, я здесь!"
             }
@@ -209,13 +217,22 @@ object TitanBrain {
                     "Я не ищу телефон, сэр."
                 }
             }
-            command.contains("яркость", ignoreCase = true) -> {
+            // ДОМОЙ (свернуть всё)
+            command.contains("домой", ignoreCase = true) || command.contains("на рабочий стол", ignoreCase = true) || command.contains("сверни", ignoreCase = true) -> {
+                val intent = Intent(Intent.ACTION_MAIN)
+                intent.addCategory(Intent.CATEGORY_HOME)
+                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                context.startActivity(intent)
+                "Возвращаюсь на рабочий стол, сэр."
+            }
+            // Яркость
+            command.contains("яркост", ignoreCase = true) -> {
                 if (Settings.System.canWrite(context)) {
                     val currentBrightness = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
                     val maxBrightness = 255
                     val newBrightness = when {
-                        command.contains("убавь", ignoreCase = true) -> (currentBrightness - 50).coerceAtLeast(0)
-                        command.contains("прибавь", ignoreCase = true) -> (currentBrightness + 50).coerceAtMost(maxBrightness)
+                        command.contains("убавь", ignoreCase = true) || command.contains("меньше", ignoreCase = true) -> (currentBrightness - 50).coerceAtLeast(0)
+                        command.contains("прибавь", ignoreCase = true) || command.contains("больше", ignoreCase = true) -> (currentBrightness + 50).coerceAtMost(maxBrightness)
                         command.contains("максимум", ignoreCase = true) -> maxBrightness
                         command.contains("минимум", ignoreCase = true) -> 0
                         else -> currentBrightness
@@ -227,6 +244,7 @@ object TitanBrain {
                     "Сэр, дайте разрешение на изменение настроек."
                 }
             }
+            // Громкость
             command.contains("громкость на максимум", ignoreCase = true) -> {
                 val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
@@ -242,42 +260,35 @@ object TitanBrain {
                 audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
                 "Прибавил звук, сэр."
             }
-            command.contains("погода", ignoreCase = true) -> {
-                if (ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                    val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
-                    val location = locationManager.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
-                    if (location != null) {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/pogoda?lat=${location.latitude}&lon=${location.longitude}"))
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                        "Открываю погоду для вашего местоположения, сэр."
-                    } else {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/pogoda"))
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                        "Не удалось определить координаты, открываю общую погоду, сэр."
-                    }
-                } else {
-                    "Нет разрешения на геолокацию, сэр."
-                }
+            // Погода (через Гугл)
+            command.contains("погод", ignoreCase = true) -> {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=погода+Уральск"))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                "Открываю погоду в Уральске, сэр."
             }
+            // Время
             command.contains("время", ignoreCase = true) -> {
                 val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                 "Сейчас $time, сэр."
             }
+            // Дата
             command.contains("дата", ignoreCase = true) || command.contains("число", ignoreCase = true) -> {
                 val date = SimpleDateFormat("dd MMMM yyyy", Locale("ru", "RU")).format(Date())
                 "Сегодня $date, сэр."
             }
+            // День недели
             command.contains("день недели", ignoreCase = true) -> {
                 val day = SimpleDateFormat("EEEE", Locale("ru", "RU")).format(Date())
                 "Сегодня $day, сэр."
             }
+            // Общение
             command.contains("как дела", ignoreCase = true) -> "У меня всё отлично, сэр. Готов к работе."
             command.contains("что ты умеешь", ignoreCase = true) -> "Сэр, я уполномочен управлять основными функциями вашего устройства: осуществлять звонки, отправлять сообщения, включать фонарик, регулировать громкость и яркость, открывать приложения и ставить будильники. Также я могу сообщить время, погоду и уровень заряда батареи."
             command.contains("спасибо", ignoreCase = true) -> "Всегда рад помочь, сэр."
             command.contains("кто ты", ignoreCase = true) -> "Я — ТИТАН, ваш личный помощник, сэр."
             command.contains("как тебя зовут", ignoreCase = true) -> "Меня зовут ТИТАН, сэр."
+            // Будильник
             command.contains("будильник", ignoreCase = true) -> {
                 val numbers = extractNumbers(command)
                 if (numbers.isNotEmpty()) {
@@ -295,6 +306,7 @@ object TitanBrain {
                     "Сэр, я не расслышал время для будильника."
                 }
             }
+            // Таймер
             command.contains("таймер", ignoreCase = true) || command.contains("напомни через", ignoreCase = true) -> {
                 val numbers = extractNumbers(command)
                 if (numbers.isNotEmpty()) {
@@ -320,43 +332,59 @@ object TitanBrain {
                     "Сэр, я не расслышал время для таймера."
                 }
             }
-            command.contains("батарея", ignoreCase = true) || command.contains("заряд", ignoreCase = true) -> {
+            // Батарея
+            command.contains("батаре", ignoreCase = true) || command.contains("заряд", ignoreCase = true) -> {
                 val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                 val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 "Батарея $level%, сэр."
             }
+            // Привет
             command.contains("привет", ignoreCase = true) -> "Здравствуйте, сэр."
-            command.contains("фонарик", ignoreCase = true) -> toggleFlashlight(context)
-            command.contains("настройки", ignoreCase = true) -> {
+            // Фонарик (гибкий)
+            command.contains("фонарик", ignoreCase = true) || command.contains("фонар", ignoreCase = true) -> toggleFlashlight(context)
+            // Настройки
+            command.contains("настройк", ignoreCase = true) -> {
                 val intent = Intent(Settings.ACTION_SETTINGS)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
                 "Открываю настройки, сэр."
             }
-            command.contains("камера", ignoreCase = true) -> {
-                openApp(context, "com.android.camera")
-                "Открываю камеру, сэр."
+            // Камера (гибкий)
+            command.contains("камер", ignoreCase = true) || command.contains("комер", ignoreCase = true) -> {
+                val intent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(context.packageManager) != null) {
+                    context.startActivity(intent)
+                    "Открываю камеру, сэр."
+                } else {
+                    openApp(context, "com.android.camera")
+                    "Пытаюсь открыть камеру, сэр."
+                }
             }
-            command.contains("контакты", ignoreCase = true) -> {
+            // Контакты
+            command.contains("контакт", ignoreCase = true) -> {
                 val intent = Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
                 "Открываю контакты, сэр."
             }
-            command.contains("смс", ignoreCase = true) || command.contains("сообщения", ignoreCase = true) -> {
+            // Сообщения
+            command.contains("смс", ignoreCase = true) || command.contains("сообщени", ignoreCase = true) -> {
                 val intent = Intent(Intent.ACTION_MAIN)
                 intent.addCategory(Intent.CATEGORY_APP_MESSAGING)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
                 "Открываю сообщения, сэр."
             }
+            // Заметки
             command.contains("запиши", ignoreCase = true) -> {
                 val note = command.replace("запиши", "").trim()
                 saveNote(context, note)
                 "Записал: $note"
             }
             command.contains("прочитай заметки", ignoreCase = true) -> readNotes(context)
-            command.contains("ютуб", ignoreCase = true) || command.contains("youtube", ignoreCase = true) -> {
+            // Приложения (гибкий поиск)
+            command.contains("ютуб", ignoreCase = true) || command.contains("youtube", ignoreCase = true) || command.contains("ю тубе", ignoreCase = true) -> {
                 openApp(context, "com.google.android.youtube")
                 "Открываю YouTube, сэр."
             }
@@ -364,11 +392,11 @@ object TitanBrain {
                 openApp(context, "com.deepseek.chat")
                 "Открываю DeepSeek, сэр."
             }
-            command.contains("чат gpt", ignoreCase = true) || command.contains("chatgpt", ignoreCase = true) -> {
+            command.contains("чат gpt", ignoreCase = true) || command.contains("chatgpt", ignoreCase = true) || command.contains("чат джипити", ignoreCase = true) -> {
                 openApp(context, "com.openai.chatgpt")
                 "Открываю ChatGPT, сэр."
             }
-            command.contains("телеграм", ignoreCase = true) || command.contains("telegram", ignoreCase = true) -> {
+            command.contains("телеграм", ignoreCase = true) || command.contains("telegram", ignoreCase = true) || command.contains("телега", ignoreCase = true) -> {
                 openApp(context, "org.telegram.messenger")
                 "Открываю Telegram, сэр."
             }
@@ -376,7 +404,7 @@ object TitanBrain {
                 openApp(context, "com.vkontakte.android")
                 "Открываю ВКонтакте, сэр."
             }
-            command.contains("инстаграм", ignoreCase = true) || command.contains("instagram", ignoreCase = true) -> {
+            command.contains("инстаграм", ignoreCase = true) || command.contains("instagram", ignoreCase = true) || command.contains("инста", ignoreCase = true) -> {
                 openApp(context, "com.instagram.android")
                 "Открываю Instagram, сэр."
             }
@@ -384,23 +412,23 @@ object TitanBrain {
                 openApp(context, "com.zhiliaoapp.musically")
                 "Открываю TikTok, сэр."
             }
-            command.contains("карты", ignoreCase = true) || command.contains("maps", ignoreCase = true) -> {
+            command.contains("карт", ignoreCase = true) || command.contains("maps", ignoreCase = true) -> {
                 openApp(context, "com.google.android.apps.maps")
                 "Открываю карты, сэр."
             }
-            command.contains("почта", ignoreCase = true) || command.contains("gmail", ignoreCase = true) -> {
+            command.contains("почт", ignoreCase = true) || command.contains("gmail", ignoreCase = true) -> {
                 openApp(context, "com.google.android.gm")
                 "Открываю почту, сэр."
             }
-            command.contains("календарь", ignoreCase = true) -> {
+            command.contains("календар", ignoreCase = true) -> {
                 openApp(context, "com.google.android.calendar")
                 "Открываю календарь, сэр."
             }
-            command.contains("фото", ignoreCase = true) || command.contains("галерея", ignoreCase = true) -> {
+            command.contains("фото", ignoreCase = true) || command.contains("галере", ignoreCase = true) -> {
                 openApp(context, "com.google.android.apps.photos")
                 "Открываю фото, сэр."
             }
-            command.contains("музыка", ignoreCase = true) -> {
+            command.contains("музык", ignoreCase = true) -> {
                 openApp(context, "com.google.android.apps.youtube.music")
                 "Открываю музыку, сэр."
             }
@@ -408,6 +436,7 @@ object TitanBrain {
                 openApp(context, "com.android.vending")
                 "Открываю Play Market, сэр."
             }
+            // Музыка
             command.contains("пауза", ignoreCase = true) -> {
                 val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
@@ -432,6 +461,7 @@ object TitanBrain {
                 audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
                 "Предыдущий трек, сэр."
             }
+            // Звонки
             command.contains("позвони", ignoreCase = true) -> {
                 val contactName = command.replace("позвони", "").trim()
                 if (contactName.isNotEmpty()) {
